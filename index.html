@@ -103,7 +103,7 @@
     <div class="help" id="helpKeys">
       <kbd>←↑→↓</kbd> 移動<br>
       <kbd>空白鍵</kbd> 擊球、發球（按一下拋球，球在最高點時再按一下）<br>
-      特殊球（左手）：<kbd>A</kbd> 🔥 火球（能量滿才能用）· <kbd>W</kbd> 跳三層樓高扣殺 · <kbd>D</kbd> 後空翻擊球 · <kbd>F</kbd> 高吊球（按住 <kbd>↓</kbd> 變沖天球）· <kbd>S</kbd> 🐍 魔球（蛇行球，用半條能量）· <kbd>Q</kbd> 🌀 人球合一（擊球後整個人變成球飛過去，落地再瞬移回來）· <kbd>E</kbd> 👻 隱形球（飛到一半突然消失、快落地才出現，用半條能量）<br>
+      特殊球（左手）：<kbd>A</kbd> 🔥 火球（能量滿才能用）· <kbd>W</kbd> 跳三層樓高扣殺 · <kbd>D</kbd> 後空翻擊球 · <kbd>R</kbd> 高吊球（按住 <kbd>↓</kbd> 變沖天球）· <kbd>S</kbd> 🐍 魔球（蛇行球，用半條能量）· <kbd>Q</kbd> 🌀 人球合一（擊球後整個人變成球飛過去，落地再瞬移回來）· <kbd>E</kbd> 👻 隱形球（飛到一半突然消失、快落地才出現，用半條能量）<br>
       <kbd>P</kbd> 暫停（單機）· <kbd>M</kbd> 🎤 開關麥克風（連線對戰時和對手講話）<br>
       揮拍時按方向鍵改變擊球方向：<kbd>←</kbd>/<kbd>→</kbd> 左右、<kbd>↑</kbd> 打深加速、<kbd>↓</kbd> 短球／放小球；提早按會引拍等球，時機越準球越快越穩。<br>
       高吊球會在地上標出落點圈，圈縮到最小時球就落地。
@@ -477,8 +477,8 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.repeat) return;
   if (e.code === 'Space') localShot('drive');
-  if (e.code === 'KeyF' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') localShot('lob');
-  // 特殊球：左手 A S D F
+  if (e.code === 'KeyR') localShot('lob');
+  // 特殊球：左手 Q W E R A S D
   if (e.code === 'KeyA') localShot('fire');
   if (e.code === 'KeyW') localJump();
   if (e.code === 'KeyD') localShot('flip');
