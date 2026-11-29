@@ -66,12 +66,33 @@
   #chatRow button.vc.off { opacity:.55; }
   #chatRow button.vc:disabled { opacity:.4; }
   #chatLog .m.sys { color:#bfe9ff; font-size:13px; }
+  /* 電腦版：畫面下方的按鍵說明 */
+  #keyBar { position:fixed; left:0; right:0; bottom:0; z-index:5; display:flex; flex-wrap:wrap; justify-content:center; gap:4px 14px; padding:6px 12px; background:rgba(8,16,24,.72); border-top:1px solid rgba(255,255,255,.12); font-size:13px; line-height:20px; pointer-events:none; }
+  #keyBar span { white-space:nowrap; opacity:.92; }
+  #keyBar kbd { display:inline-block; min-width:20px; text-align:center; margin-right:4px; background:rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.25); border-bottom-width:2px; color:#fff; font-weight:700; }
+  #keyBar .netOnly { display:none; }
+  body.netUI #keyBar .netOnly { display:inline; }
+  body.keysUI #chat { bottom:calc(var(--kb, 34px) + 6px); }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <button id="pauseBtn" class="hidden">⏸ 暫停</button>
 <div id="netTag" class="hidden"></div>
+<div id="keyBar" class="hidden">
+  <span><kbd>←↑→↓</kbd>移動／瞄準</span>
+  <span><kbd>空白</kbd>擊球・發球</span>
+  <span><kbd>Q</kbd>🌀 人球合一</span>
+  <span><kbd>W</kbd>跳殺</span>
+  <span><kbd>E</kbd>👻 隱形球</span>
+  <span><kbd>R</kbd>高吊球（<kbd>↓</kbd>+<kbd>R</kbd> 沖天球）</span>
+  <span><kbd>A</kbd>🔥 火球</span>
+  <span><kbd>S</kbd>🐍 魔球</span>
+  <span><kbd>D</kbd>後空翻</span>
+  <span class="netOnly"><kbd>Enter</kbd>聊天</span>
+  <span class="netOnly"><kbd>M</kbd>🎤 麥克風</span>
+  <span><kbd>P</kbd>暫停</span>
+</div>
 <div id="chat" class="hidden">
   <div id="chatLog"></div>
   <div id="chatBar">
@@ -187,6 +208,14 @@ let FLIP = false;          // 客人視角翻轉，讓自己在畫面下方
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 let W, H, F, HZ, CX;
+// 電腦版按鍵說明列的高度（沒顯示時是 0）
+let kbH = 0;
+function keyBarH() {
+  const el = document.getElementById('keyBar');
+  const h = el && !el.classList.contains('hidden') ? el.offsetHeight : 0;
+  document.body.style.setProperty('--kb', h + 'px');
+  return (kbH = h);
+}
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   W = innerWidth; H = innerHeight;
@@ -194,7 +223,8 @@ function resize() {
   cv.style.width = W + 'px'; cv.style.height = H + 'px';
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const Dn = CAMY - 14.6, Df = CAMY + 14.6;
-  const top = 56 + H * 0.1, bot = (isTouch ? 160 : 44) + (net ? (isTouch ? 90 : 12) : 0); // 連線時下方留給聊天框
+  const kb = keyBarH();
+  const top = 56 + H * 0.1, bot = (isTouch ? 160 : 44) + (net ? (isTouch ? 90 : 12) : 0) + kb; // 連線時下方留給聊天框；電腦版再留給按鍵說明
   const avail = H - top - bot;
   const fH = avail / (CAMH / Dn - (CAMH - 2.1) / Df);
   const fW = W * 0.98 / (2 * 6.6 / Dn);
@@ -532,7 +562,10 @@ function enterGameUI() {
   $('pauseBtn').classList.toggle('hidden', !!net);
   $('netTag').classList.toggle('hidden', !net);
   if (net) $('netTag').textContent = net.role === 'host' ? '🌐 連線中（主機）' : '🌐 連線中';
-  $('chat').classList.toggle('hidden', !net); resize();
+  $('chat').classList.toggle('hidden', !net);
+  $('keyBar').classList.toggle('hidden', isTouch);
+  document.body.classList.toggle('keysUI', !isTouch); document.body.classList.toggle('netUI', !!net);
+  resize();
   if (isTouch) touchEl.classList.remove('hidden');
 }
 function startGame() {
@@ -541,10 +574,11 @@ function startGame() {
   enterGameUI();
   newMatch();
 }
+function hideKeyBar() { $('keyBar').classList.add('hidden'); document.body.classList.remove('keysUI', 'netUI'); resize(); }
 function toMenu() {
   leaveNet();
   mode = 'menu'; paused = false; sc = null;
-  hideAll(); $('menu').classList.remove('hidden');
+  hideAll(); $('menu').classList.remove('hidden'); hideKeyBar();
   $('pauseBtn').classList.add('hidden'); $('netTag').classList.add('hidden'); touchEl.classList.add('hidden');
 }
 function togglePause() {
@@ -558,7 +592,7 @@ $('menuBtn').onclick = toMenu;
 $('resumeBtn').onclick = togglePause;
 $('quitBtn').onclick = toMenu;
 $('pauseBtn').onclick = togglePause;
-if (isTouch) $('helpKeys').innerHTML = '左下搖桿移動 · 「擊球」鍵擊球／發球（按一下拋球，球在最高點再按）<br>「高吊」打高吊球（搖桿往下拉變沖天球）· 擊球瞬間把搖桿推向左／右可控制落點<br>「🔥火球」能量滿時打出火球 · 「🐍魔球」半條能量打出蛇行球 · 「🌀變球」擊球後整個人變成球飛過去 · 「跳」跳三層樓高扣殺 · 「後翻」後空翻擊球';
+if (isTouch) $('helpKeys').innerHTML = '左下搖桿移動 · 「擊球」鍵擊球／發球（按一下拋球，球在最高點再按）<br>「高吊」打高吊球（搖桿往下拉變沖天球）· 擊球瞬間把搖桿推向左／右可控制落點<br>「🔥火球」能量滿時打出火球 · 「🐍魔球」半條能量打出蛇行球 · 「🌀變球」擊球後整個人變成球飛過去 · 「👻隱形」半條能量打出飛到一半會消失的球 · 「跳」跳三層樓高扣殺 · 「後翻」後空翻擊球';
 
 // ====== 連線對戰（WebRTC / PeerJS）======
 function loadPeer() {
@@ -594,7 +628,7 @@ function leaveNet() {
 function netLost(text) {
   if (!net) return;
   leaveNet();
-  mode = 'menu'; sc = null;
+  mode = 'menu'; sc = null; hideKeyBar();
   $('pauseBtn').classList.add('hidden'); $('netTag').classList.add('hidden'); touchEl.classList.add('hidden');
   lobby('連線中斷', text);
 }
@@ -1850,7 +1884,7 @@ function drawHUD() {
     const t = curServer === me()
       ? (ball.tossed ? '球在最高點時再按一次！' : (isTouch ? '按「擊球」拋球發球' : '按空白鍵拋球發球') + (serveTry === 2 ? '（第二發）' : ''))
       : `${NAMES[curServer]}發球中…`;
-    ctx.fillText(t, W / 2, H - (isTouch ? 200 : 22) - (net ? 54 : 0)); // 連線時避開下方聊天框
+    ctx.fillText(t, W / 2, H - (isTouch ? 200 : 22) - (net ? 54 : 0) - kbH); // 連線時避開下方聊天框和按鍵說明
   }
 }
 function drawMsg(dt) {
