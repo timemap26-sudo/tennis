@@ -417,7 +417,7 @@ function pressShot(who, type) {
   const p = obj(who);
   if (type === 'flip' && p.z > 0.05) type = 'drive';   // 空中不能後空翻
   if (p.swing === 0 || p.swing > 0.85 || (p.z > 0.05 && !p.hitDone && type !== p.sType)) {
-    p.swing = 0.0001; p.sType = type; p.hitDone = false; p.hold = 0; p.bh = type !== 'flip' && isBackhand(who);
+    p.swing = 0.0001; p.sType = type; p.hitDone = false; p.hold = 0; p.aim = null; p.bh = type !== 'flip' && isBackhand(who);
     if (type === 'flip') play('flip');
   }
 }
@@ -1082,18 +1082,21 @@ function tryHit(who, force) {
   const dx = b.x - p.x, dyr = (b.y - (p.y - 0.4 * s)) * s;
   if (dyr < -0.25 && incoming && !force) return 'wait';
   const air = p.z > 0.8, flip = p.sType === 'flip' && !air, rz = b.z - p.z;
-  if (Math.abs(dx) > (flip ? 3.0 : 2.5) || Math.abs(dyr) > (flip ? 2.6 : 2.1) || rz > (flip ? 4.3 : 3.5) || rz < -1.2) return false;
+  const volley = !air && !flip && b.bounces === 0;   // 球沒落地就打：截擊（範圍大、比較好打）
+  const rx = flip ? 3.0 : volley ? 3.1 : 2.7, ry = flip ? 2.6 : volley ? 2.7 : 2.3, rzMax = flip ? 4.3 : volley ? 4.2 : 3.6;
+  if (Math.abs(dx) > rx || Math.abs(dyr) > ry || rz > rzMax || rz < -1.4) return false;
   p.bh = !flip && dx * racketSide(who) < -0.15;
   const e = -dyr;               // >0 太早；<0 太晚
   const wasFire = b.fire, wasMagic = b.magic;
-  let q = Math.max(0, 1 - Math.abs(e) / 2.6 - (air ? 0 : p.hold * 0.45));
+  let q = Math.max(0, 1 - Math.abs(e) / 2.8 - (air ? 0 : p.hold * 0.25));
+  if (volley) q = Math.max(atNet(who) ? 0.62 : 0.45, 1 - Math.abs(e) / 4.2);   // 截擊：時機寬鬆、不扣等球分
   if (wasFire) q *= 0.7;        // 火球很重，比較難回得好
   if (wasMagic) q *= 0.85;      // 魔球晃來晃去，比較難抓準
   const fire = p.sType === 'fire' && useFire(who);
   const snake = p.sType === 'snake' && useEnergy(who, SNAKE_COST, '魔球');
   if (fire) q = Math.max(q, 0.6);
   if (snake) q = Math.max(q, 0.55);
-  const inp = inputOf(who), aim = aimOf(inp);
+  const inp = p.aim || inputOf(who), aim = aimOf(inp);   // 揮拍中按過的方向鍵決定擊球方向
   let ax, depth, spd, minClear, g = G, T = 0, label = '';
   if (air) {                    // 空中扣殺：越高越快
     ax = aimX(aim * 2.8, e, 0.9); depth = 8.6 + randn() * 0.3;
@@ -1106,9 +1109,13 @@ function tryHit(who, force) {
     ax = aimX(aim * 3.0, e, 1.0); depth = 9.8 + randn() * 0.3;
     spd = 25 * (0.85 + 0.25 * q); minClear = 0.55; g = G + SPIN_G;
     label = '後空翻擊球！';
-  } else {
-    ax = aimX(aim * 2.9, e, 1.1); depth = 9.4 + randn() * 0.4;
-    spd = (18 + (inp.dy < -0.5 ? 4 : 0)) * (0.8 + 0.28 * q); minClear = 0.15;
+  } else if (volley) {          // 截擊：↑ 推深、↓ 放小球、← → 斜角
+    ax = aimX(aim * 3.2, e, 0.6); depth = inp.dy > 0.5 ? 5.2 : inp.dy < -0.5 ? 10.2 : 8.6;
+    spd = (inp.dy > 0.5 ? 11 : 20 + (inp.dy < -0.5 ? 3 : 0)) * (0.85 + 0.2 * q); minClear = inp.dy > 0.5 ? 0.3 : 0.2;
+    label = inp.dy > 0.5 ? '放小球！' : '截擊！';
+  } else {                      // 抽球：↑ 加速打深、↓ 短斜球
+    ax = aimX(aim * 2.9, e, 1.1); depth = (inp.dy > 0.5 ? 6.8 : 9.4) + randn() * 0.4;
+    spd = (inp.dy > 0.5 ? 15 : 18 + (inp.dy < -0.5 ? 4 : 0)) * (0.8 + 0.28 * q); minClear = 0.15;
   }
   if (fire) { spd = Math.max(spd, 33) + (air ? 6 : 0); minClear = Math.min(minClear, 0.12); T = 0; label = air ? '🔥 火焰扣殺！' : '🔥 火球！'; }
   if (snake) { if (!air) spd = clamp(spd, 17, 21); minClear = Math.max(minClear, 0.3); T = 0; label = air ? '🐍 魔球扣殺！' : '🐍 魔球！'; }
@@ -1118,7 +1125,7 @@ function tryHit(who, force) {
   const lim = HW - 0.15 + Math.max(0, 0.6 - q) * 2.2;   // 時機準的球不會打出邊線；時機很差才可能偏出去
   ax = clamp(ax, -lim, lim);
   const tx = ax * s, ty = -depth * s;
-  const netErr = !air && !fire && !snake && q < 0.2 && Math.random() < 0.35;
+  const netErr = !air && !volley && !fire && !snake && q < 0.15 && Math.random() < 0.3;
   launch(tx, ty, T || Math.hypot(tx - b.x, ty - b.y) / spd, netErr, minClear, g);
   b.lastHitter = who; b.isServe = false; b.fire = fire;
   if (snake) addSnake(b);
@@ -1180,6 +1187,10 @@ function moveToward(p, tx, ty, sp, dt) {
   p.x += dx / d * m; p.y += dy / d * m;
 }
 // 依玩家自己視角的輸入移動（A 的視角是翻轉的）
+// 正在引拍／等球（還沒打到）
+const readying = p => p.swing > 0 && !p.hitDone && p.z <= 0.05;
+// 站在網前（截擊區）
+const atNet = who => Math.abs(obj(who).y) < 6.5;
 function movePlayer(who, inp, dt) {
   const p = obj(who), s = sideOf(who);
   if (p.warp) return;              // 變成球了，不能走
@@ -1191,23 +1202,39 @@ function movePlayer(who, inp, dt) {
       p.x = side > 0 ? clamp(p.x, 0.3, HW - 0.3) : clamp(p.x, -HW + 0.3, -0.3);
     }
   } else if (m > 0.05) {
-    const k = Math.min(1, m) / m * 7.2 * dt;
+    // 揮拍中（引拍等球）方向鍵主要用來瞄準：只走一點點，不會因為瞄準而跑離擊球點
+    const k = Math.min(1, m) / m * (readying(p) ? 2.2 : 7.2) * dt;
     p.x = clamp(p.x + dx * k, -6.6, 6.6);
     p.y = s > 0 ? clamp(p.y + dy * k, 1.4, 14.6) : clamp(p.y + dy * k, -14.6, -1.4);
   }
-  // 輔助補位：球朝你飛來、你沒按左右時，自動往擊球點靠（讓球落在正拍那側）
-  if (phase === 'rally' && ball.lastHitter && ball.lastHitter !== who && ball.vy * s > 0.5 && Math.abs(inp.dx) < 0.3) {
+  // 輔助補位：球朝你飛來、你沒按左右（或正在揮拍瞄準）時，自動往擊球點靠（讓球落在正拍那側）
+  if (phase === 'rally' && ball.lastHitter && ball.lastHitter !== who && ball.vy * s > 0.5 && (Math.abs(inp.dx) < 0.3 || readying(p))) {
     const tx = contactX(who) - racketSide(who) * 0.6, d = tx - p.x;
-    if (Math.abs(d) > 0.12 && Math.abs(d) < 5) p.x = clamp(p.x + Math.sign(d) * Math.min(Math.abs(d), 3.4 * dt), -6.6, 6.6);
+    const sp = atNet(who) && ball.bounces === 0 ? 5.5 : readying(p) ? 4.6 : 3.4;   // 網前截擊補位比較快
+    if (Math.abs(d) > 0.12 && Math.abs(d) < 5.5) p.x = clamp(p.x + Math.sign(d) * Math.min(Math.abs(d), sp * dt), -6.6, 6.6);
   }
 }
-const SWING_T = 0.36, FLIP_T = 0.62, HOLD_MAX = 0.7;
+const SWING_T = 0.36, FLIP_T = 0.62, HOLD_MAX = 1.1;
 const swingDur = p => (p.sType === 'flip' ? FLIP_T : SWING_T);
+// 網前自動截擊：站在網前、球沒落地直直飛過來，就算沒按擊球也會自動出拍
+function autoVolley(who) {
+  const p = obj(who), b = ball, s = sideOf(who);
+  if (phase !== 'rally' || p.warp || p.z > 0.05 || (p.swing > 0 && p.swing <= 0.85) || !atNet(who)) return;
+  if (!b.lastHitter || b.lastHitter === who || b.bounces > 0 || b.isServe || b.vy * s <= 0.5) return;
+  const dyr = (b.y - (p.y - 0.4 * s)) * s;
+  if (dyr < -3.2 || dyr > 1.5 || Math.abs(contactX(who) - p.x) > 3.0 || b.z > 4.6) return;
+  p.swing = 0.0001; p.sType = 'drive'; p.hitDone = false; p.hold = 0; p.aim = null; p.bh = isBackhand(who);
+}
 function updateSwing(who, dt) {
   const p = obj(who);
   if (p.swing <= 0 || p.warp) return;
+  if (!p.hitDone) {   // 揮拍過程中按過的方向都算數（最後按的為準）
+    const inp = inputOf(who);
+    if (Math.abs(inp.dx) > 0.35 || Math.abs(inp.dy) > 0.5) p.aim = { dx: inp.dx, dy: inp.dy };
+  }
   if (!p.hitDone && p.swing >= 0.18) {
-    const hm = p.z > 0.3 ? 2.5 : HOLD_MAX;   // 在空中可以等比較久
+    const vol = ball.bounces === 0 && !ball.isServe && ball.lastHitter && ball.lastHitter !== who;
+    const hm = p.z > 0.3 ? 2.5 : vol ? 1.8 : HOLD_MAX;   // 在空中、截擊都可以等比較久
     const r = tryHit(who, p.hold >= hm);
     if (r === true) { p.hitDone = true; p.swing = Math.max(p.swing, p.sType === 'flip' ? 0.2 : 0.4); }
     else if (r === 'wait' && p.hold < hm) { p.hold += dt; p.bh = p.sType !== 'flip' && isBackhand(who); return; } // 停在引拍等球
@@ -1239,7 +1266,7 @@ function updateBody(who, dt) {
       const tt = clamp(t, 0, 0.5), gg = b.bounces === 0 ? b.g : G;
       const tz = clamp(b.z + b.vz * tt - 0.5 * gg * tt * tt - 1.3, 0, JUMP_H);
       p.z += (tz - p.z) * Math.min(1, dt * 12); p.vz = 0; mag = true;
-      if (p.swing === 0 && p.z > 0.5) { p.swing = 0.0001; p.sType = 'drive'; p.hitDone = false; p.hold = 0; }
+      if (p.swing === 0 && p.z > 0.5) { p.swing = 0.0001; p.sType = 'drive'; p.hitDone = false; p.hold = 0; p.aim = null; }
     }
   }
   if (!mag) {
@@ -1288,8 +1315,8 @@ function updateAI(dt) {
 function update(dt) {
   gt += dt;
   movePlayer('P', localInput(), dt);
-  updateSwing('P', dt);
-  if (net) { movePlayer('A', remoteIn, dt); updateSwing('A', dt); }
+  autoVolley('P'); updateSwing('P', dt);
+  if (net) { movePlayer('A', remoteIn, dt); autoVolley('A'); updateSwing('A', dt); }
   else { updateAI(dt); if (A.swing > 0) { A.swing += dt / swingDur(A); if (A.swing >= 1) { A.swing = 0; A.sType = 'drive'; } } }
   updateBody('P', dt); updateBody('A', dt);
   if (phase !== 'dead') for (const p of [P, A]) p.en = Math.min(FIRE_COST, p.en + 6 * dt);
