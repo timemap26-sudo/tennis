@@ -41,6 +41,8 @@
   #bFire.ready { box-shadow:0 0 14px 4px rgba(255,120,40,.7); border-color:#ffb347; }
   #bSnake { right:182px; bottom:100px; width:58px; height:58px; font-size:13px; --en:100%; background:conic-gradient(rgba(170,90,255,.7) var(--en), rgba(170,90,255,.15) 0); }
   #bSnake.ready { box-shadow:0 0 12px 3px rgba(180,110,255,.7); border-color:#c9a0ff; }
+  #bGhost { right:186px; bottom:172px; width:54px; height:54px; font-size:12px; --en:100%; background:conic-gradient(rgba(200,210,230,.6) var(--en), rgba(200,210,230,.12) 0); }
+  #bGhost.ready { box-shadow:0 0 12px 3px rgba(220,230,255,.6); border-color:#e8eeff; }
   #bWarp { right:110px; bottom:182px; width:56px; height:56px; background:rgba(90,220,255,.32); font-size:13px; }
   #bFlip { right:202px; bottom:26px; width:58px; height:58px; background:rgba(220,140,255,.3); font-size:13px; }
   #pauseBtn { position:fixed; top:10px; right:10px; z-index:6; padding:6px 12px; font-size:14px; }
@@ -100,10 +102,10 @@
     <div class="seg" style="margin-top:8px"><input id="codeIn" placeholder="房間代碼" maxlength="6" autocomplete="off"><button class="net" id="joinBtn">加入房間</button></div>
     <div class="help" id="helpKeys">
       <kbd>←↑→↓</kbd> 移動<br>
-      <kbd>空白鍵</kbd> / <kbd>J</kbd> 擊球、發球（按一下拋球，球在最高點時再按一下）<br>
-      特殊球（左手）：<kbd>A</kbd> 🔥 火球（能量滿才能用）· <kbd>W</kbd> 跳三層樓高扣殺 · <kbd>D</kbd> 後空翻擊球 · <kbd>F</kbd> 高吊球（按住 <kbd>↓</kbd> 變沖天球）· <kbd>S</kbd> 🐍 魔球（蛇行球，用半條能量）· <kbd>Q</kbd> 🌀 人球合一（擊球後整個人變成球飛過去，落地再瞬移回來）<br>
+      <kbd>空白鍵</kbd> 擊球、發球（按一下拋球，球在最高點時再按一下）<br>
+      特殊球（左手）：<kbd>A</kbd> 🔥 火球（能量滿才能用）· <kbd>W</kbd> 跳三層樓高扣殺 · <kbd>D</kbd> 後空翻擊球 · <kbd>F</kbd> 高吊球（按住 <kbd>↓</kbd> 變沖天球）· <kbd>S</kbd> 🐍 魔球（蛇行球，用半條能量）· <kbd>Q</kbd> 🌀 人球合一（擊球後整個人變成球飛過去，落地再瞬移回來）· <kbd>E</kbd> 👻 隱形球（飛到一半突然消失、快落地才出現，用半條能量）<br>
       <kbd>P</kbd> 暫停（單機）· <kbd>M</kbd> 🎤 開關麥克風（連線對戰時和對手講話）<br>
-      擊球瞬間按住 <kbd>←</kbd>/<kbd>→</kbd> 控制落點、按住 <kbd>↑</kbd> 加大力道；提早按會引拍等球，時機越準球越快越穩。<br>
+      揮拍時按方向鍵改變擊球方向：<kbd>←</kbd>/<kbd>→</kbd> 左右、<kbd>↑</kbd> 打深加速、<kbd>↓</kbd> 短球／放小球；提早按會引拍等球，時機越準球越快越穩。<br>
       高吊球會在地上標出落點圈，圈縮到最小時球就落地。
     </div>
   </div>
@@ -143,6 +145,7 @@
   <div class="tbtn" id="bFire">🔥火球</div>
   <div class="tbtn" id="bSnake">🐍魔球</div>
   <div class="tbtn" id="bWarp">🌀變球</div>
+  <div class="tbtn" id="bGhost">👻隱形</div>
   <div class="tbtn" id="bJump">跳</div>
   <div class="tbtn" id="bShot">擊球</div>
 </div>
@@ -156,7 +159,8 @@ const CAMY = 31, CAMH = 13;
 const PEER_PREFIX = 'tennis-duel-room-';
 const JG = 24, JUMP_H = 9, JV = Math.sqrt(2 * JG * JUMP_H);  // 跳躍：最高 9 公尺（約三層樓）
 const FIRE_COST = 100, SPIN_G = 9;                            // 火球能量、後空翻上旋的額外下墜
-const SNAKE_COST = 50;                                         // 魔球（蛇行球）用半條能量
+const SNAKE_COST = 50;
+const GHOST_COST = 50;                                         // 隱形球用半條能量                                         // 魔球（蛇行球）用半條能量
 const DIFFS = {
   easy:   { move: 4.6, react: 0.32, err: 0.20, spd: 16, sq: [0.45, 0.9], fire: 0.25, jump: 0.35 },
   normal: { move: 5.8, react: 0.20, err: 0.11, spd: 19, sq: [0.55, 1.0], fire: 0.40, jump: 0.65 },
@@ -222,6 +226,7 @@ const SOUNDS = {
   jump: () => sweep(260, 980, 0.28, 'sine', 0.18),
   flip: () => noise(0.35, 'bandpass', 2400, 0.25),
   snake: () => { sweep(380, 1250, 0.16, 'sine', 0.14); setTimeout(() => sweep(1250, 420, 0.24, 'triangle', 0.11), 110); },
+  ghost: () => { sweep(900, 180, 0.3, 'sine', 0.12); noise(0.22, 'highpass', 4000, 0.08); },
   warp: () => { sweep(220, 1500, 0.22, 'sine', 0.16); noise(0.25, 'highpass', 3000, 0.12); },
   back: () => { sweep(1600, 300, 0.2, 'triangle', 0.14); snd(880, 0.12, 'sine', 0.08); },
   smash: () => { snd(95, 0.35, 'square', 0.18); noise(0.3, 'lowpass', 400, 0.5); },
@@ -278,7 +283,7 @@ function addMark(x, y) {
   if (isHost()) { const r = v => Math.round(v * 1000) / 1000; events.push({ k: 'mk', x: r(x), y: r(y) }); }
 }
 const obj = w => (w === 'P' ? P : A);
-const ball = { x: 0, y: 0, z: 1, vx: 0, vy: 0, vz: 0, held: true, tossed: false, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, g: G };
+const ball = { x: 0, y: 0, z: 1, vx: 0, vy: 0, vz: 0, held: true, tossed: false, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, ghost: null, hidden: false, g: G };
 
 function newMatch() {
   D = DIFFS[diffKey];
@@ -307,7 +312,7 @@ function setupServe() {
   rcv.x = boxSign * 2.4; rcv.y = r * 12.6;
   P.swing = 0; A.swing = 0; A.plan = null;
   for (const p of [P, A]) { p.z = 0; p.vz = 0; p.sType = 'drive'; p.warp = null; }
-  Object.assign(ball, { held: true, tossed: false, vx: 0, vy: 0, vz: 0, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, g: G });
+  Object.assign(ball, { held: true, tossed: false, vx: 0, vy: 0, vz: 0, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, ghost: null, hidden: false, g: G });
   holdBall();
   phase = 'serve';
   aiServeTimer = rand(0.8, 1.3);
@@ -333,7 +338,7 @@ function launch(tx, ty, T, netErr, minClear, g = G) {
   }
   if (netErr) { const tn = -b.y / vy; if (tn > 0) vz = (0.45 - b.z + 0.5 * g * tn * tn) / tn; }
   b.vx = vx; b.vy = vy; b.vz = vz; b.g = g;
-  b.held = false; b.tossed = false; b.bounces = 0; b.netHit = false; b.fire = false; b.magic = false; b.snake = null;
+  b.held = false; b.tossed = false; b.bounces = 0; b.netHit = false; b.fire = false; b.magic = false; b.snake = null; b.ghost = null; b.hidden = false;
   play('hit');
 }
 // 魔球：在原本的拋物線上疊加左右蛇行擺動。擺動在出手和落地瞬間都歸零，所以落點不變
@@ -342,6 +347,12 @@ function addSnake(b) {
   if (!(T > 0.05)) return;
   b.snake = { T, t: 0, off: 0, n: 3, amp: rand(1.3, 1.8) * (Math.random() < 0.5 ? -1 : 1) };
   b.magic = true;
+}
+// 隱形球：飛到大約三成時消失，快落地（七成五）才重新出現
+function addGhost(b) {
+  const T = (b.vz + Math.sqrt(b.vz * b.vz + 2 * b.g * Math.max(0, b.z))) / b.g;
+  if (!(T > 0.05)) return;
+  b.ghost = { T, t: 0 };
 }
 const snakeOff = (k, t) => k.amp * Math.sin(k.n * Math.PI * clamp(t, 0, k.T) / k.T);
 // 人球合一：擊球後整個人變成球飛過去，球落地（或被打回、掛網）時再瞬移回原本的位置
@@ -367,21 +378,24 @@ function serveShot(who, q, aim, type) {
   const s = sideOf(who), r = -s, second = serveTry === 2, p = obj(who);
   const fire = type === 'fire' && useFire(who);
   const snake = type === 'snake' && useEnergy(who, SNAKE_COST, '魔球');
+  const ghost = type === 'ghost' && useEnergy(who, GHOST_COST, '隱形球');
   if (fire) q = Math.max(q, 0.75);
-  if (snake) q = Math.max(q, 0.7);
+  if (snake || ghost) q = Math.max(q, 0.7);
   let tx = boxSign * 2.0 + aim * 1.45 * s, ty = r * (second ? 4.7 : 5.2);
   const spread = (1 - q) * (second ? 0.9 : 1.9);
   tx += randn() * spread; ty += randn() * spread * 0.8;
-  const spd = fire ? 34 : snake ? 20 : second ? 16 : 21 + 7 * q;
-  const netErr = Math.random() < (fire || snake ? 0.03 : second ? 0.04 : (1 - q) * 0.3);
-  launch(tx, ty, Math.hypot(tx - ball.x, ty - ball.y) / spd, netErr, snake ? 0.3 : 0.08);
+  const spd = fire ? 34 : snake || ghost ? 20 : second ? 16 : 21 + 7 * q;
+  const netErr = Math.random() < (fire || snake || ghost ? 0.03 : second ? 0.04 : (1 - q) * 0.3);
+  launch(tx, ty, Math.hypot(tx - ball.x, ty - ball.y) / spd, netErr, snake || ghost ? 0.3 : 0.08);
   ball.isServe = true; ball.lastHitter = who; phase = 'rally'; ball.fire = fire;
   if (snake) addSnake(ball);
+  if (ghost) addGhost(ball);
   p.swing = 0.0001; p.hitDone = true; p.sType = 'serve';
   if (type === 'warp') warpOut(who);
   A.plan = null; A.react = D.react;
   if (fire) { pop('🔥 火球發球！', who); play('fire'); burst(ball.x, ball.y, ball.z, 'fire'); }
   else if (snake) { pop('🐍 魔球發球！', who); play('snake'); burst(ball.x, ball.y, ball.z, 'magic'); }
+  else if (ghost) pop('👻 隱形發球！', who);
   else if (type === 'warp') pop('🌀 人球合一發球！', who);
   else if (q > 0.85) pop('完美發球！', who);
 }
@@ -406,7 +420,7 @@ function localInput() {
 const inputOf = who => (who === 'A' ? remoteIn : localInput());
 const aimOf = inp => (inp.dx > 0.35 ? 1 : inp.dx < -0.35 ? -1 : 0);
 
-const SHOTS = ['drive', 'lob', 'fire', 'flip', 'snake', 'warp'];
+const SHOTS = ['drive', 'lob', 'fire', 'flip', 'snake', 'warp', 'ghost'];
 function pressShot(who, type) {
   if (mode !== 'play' || paused || obj(who).warp) return;
   if (phase === 'serve' && curServer === who) {
@@ -462,7 +476,7 @@ addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   keys[e.code] = true;
   if (e.repeat) return;
-  if (e.code === 'Space' || e.code === 'KeyJ') localShot('drive');
+  if (e.code === 'Space') localShot('drive');
   if (e.code === 'KeyF' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') localShot('lob');
   // 特殊球：左手 A S D F
   if (e.code === 'KeyA') localShot('fire');
@@ -470,6 +484,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyD') localShot('flip');
   if (e.code === 'KeyS') localShot('snake');
   if (e.code === 'KeyQ') localShot('warp');
+  if (e.code === 'KeyE') localShot('ghost');
   if (e.code === 'KeyM') toggleMic();
   if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
 });
@@ -494,6 +509,7 @@ document.getElementById('bShot').addEventListener('touchstart', e => { e.prevent
 document.getElementById('bLob').addEventListener('touchstart', e => { e.preventDefault(); localShot('lob'); }, { passive: false });
 document.getElementById('bFire').addEventListener('touchstart', e => { e.preventDefault(); localShot('fire'); }, { passive: false });
 document.getElementById('bSnake').addEventListener('touchstart', e => { e.preventDefault(); localShot('snake'); }, { passive: false });
+document.getElementById('bGhost').addEventListener('touchstart', e => { e.preventDefault(); localShot('ghost'); }, { passive: false });
 document.getElementById('bWarp').addEventListener('touchstart', e => { e.preventDefault(); localShot('warp'); }, { passive: false });
 document.getElementById('bFlip').addEventListener('touchstart', e => { e.preventDefault(); localShot('flip'); }, { passive: false });
 document.getElementById('bJump').addEventListener('touchstart', e => { e.preventDefault(); localJump(); }, { passive: false });
@@ -656,7 +672,7 @@ function snapshot() {
   return {
     t: 's', mode, ph: phase, cs: curServer, st: serveTry, mo: matchOver, tg: target, sc,
     P: [r(P.x), r(P.y), r(P.swing), r(P.joy), P.bh ? 1 : 0, P.sType, r(P.z), Math.round(P.en), P.warp ? 1 : 0], A: [r(A.x), r(A.y), r(A.swing), r(A.joy), A.bh ? 1 : 0, A.sType, r(A.z), Math.round(A.en), A.warp ? 1 : 0],
-    b: [r(ball.x), r(ball.y), r(ball.z), ball.held ? 1 : 0, ball.tossed ? 1 : 0, ball.fire ? 1 : 0, ball.magic ? 1 : 0],
+    b: [r(ball.x), r(ball.y), r(ball.z), ball.held ? 1 : 0, ball.tossed ? 1 : 0, ball.fire ? 1 : 0, ball.magic ? 1 : 0, ball.hidden ? 1 : 0],
     ev: events.splice(0),
   };
 }
@@ -667,8 +683,8 @@ function onGuestData(d) {
   if (d.t === 'mic') { recvMic(d); return; }
   if (d.t !== 's') return;
   for (const [p, a] of [[P, d.P], [A, d.A]]) { [p.x, p.y, p.swing, p.joy] = a; p.bh = !!a[4]; p.sType = a[5] || 'drive'; p.z = +a[6] || 0; p.en = a[7] ?? FIRE_COST; p.warp = a[8] ? (p.warp || { t: 0 }) : null; }
-  [ball.x, ball.y, ball.z] = d.b; ball.held = !!d.b[3]; ball.tossed = !!d.b[4]; ball.fire = !!d.b[5]; ball.magic = !!d.b[6];
-  if (!ball.held) { ball.trail.push([ball.x, ball.y, ball.z]); if (ball.trail.length > 8) ball.trail.shift(); } else ball.trail.length = 0;
+  [ball.x, ball.y, ball.z] = d.b; ball.held = !!d.b[3]; ball.tossed = !!d.b[4]; ball.fire = !!d.b[5]; ball.magic = !!d.b[6]; ball.hidden = !!d.b[7];
+  if (!ball.held && !ball.hidden) { ball.trail.push([ball.x, ball.y, ball.z]); if (ball.trail.length > 8) ball.trail.shift(); } else ball.trail.length = 0;
   sc = d.sc; phase = d.ph; curServer = d.cs; serveTry = d.st; target = d.tg; matchOver = d.mo;
   for (const e of d.ev || []) {
     if (e.k === 'm') showMsg(e.main, e.sub, e.t);
@@ -890,6 +906,9 @@ function spawnBurst(x, y, z, kind) {
   } else if (kind === 'magic') {
     for (let i = 0; i < 22; i++) fx.push({ x, y, z, vx: rand(-4, 4), vy: rand(-4, 4), vz: rand(-2, 4), life: rand(0.3, 0.6), max: 0.6, col: pick(MAGIC_COLS), r: rand(0.05, 0.12), glow: true, g: 0 });
     fx.push({ ring: true, x, y, z, life: 0.35, max: 0.35, col: '#c77dff' });
+  } else if (kind === 'ghost') {   // 隱形球消失／出現的一團白煙
+    for (let i = 0; i < 16; i++) fx.push({ x, y, z, vx: rand(-1.6, 1.6), vy: rand(-1.6, 1.6), vz: rand(-0.6, 1.4), life: rand(0.25, 0.5), max: 0.5, col: pick(['rgba(240,244,255,.8)', 'rgba(200,210,235,.7)', '#ffffff']), r: rand(0.1, 0.22), g: 0 });
+    fx.push({ ring: true, x, y, z, life: 0.3, max: 0.3, col: '#e8eeff' });
   } else if (kind === 'warp') {
     for (let i = 0; i < 26; i++) { const a = rand(0, TAU), v = rand(2, 5); fx.push({ x, y, z, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: rand(-2, 3), life: rand(0.3, 0.6), max: 0.6, col: pick(WARP_COLS), r: rand(0.06, 0.14), glow: true, g: 0 }); }
     fx.push({ ring: true, x, y, z, life: 0.4, max: 0.4, col: '#5ef0ff' });
@@ -1000,6 +1019,13 @@ function stepBall(dt) {
     if (b.bounces === 0 && !b.netHit) { const k = b.snake; k.t += dt; const o = snakeOff(k, k.t); b.x += o - k.off; k.off = o; }
     else b.snake = null;
   }
+  // 隱形球：中段看不到
+  if (b.ghost) {
+    const k = b.ghost; k.t += dt;
+    const hide = b.bounces === 0 && !b.netHit && k.t > k.T * 0.3 && k.t < k.T * 0.75;
+    if (hide !== b.hidden) { b.hidden = hide; burst(b.x, b.y, b.z, 'ghost'); if (hide) play('ghost'); }
+    if (b.bounces > 0 || b.netHit) { b.ghost = null; b.hidden = false; }
+  }
   // 場邊圍欄：球一碰到圍欄就是死球
   let fence = false;
   if (Math.abs(b.y) > 18) { b.y = Math.sign(b.y) * 18; b.vy *= -0.3; b.vx *= 0.5; fence = true; }
@@ -1087,15 +1113,17 @@ function tryHit(who, force) {
   if (Math.abs(dx) > rx || Math.abs(dyr) > ry || rz > rzMax || rz < -1.4) return false;
   p.bh = !flip && dx * racketSide(who) < -0.15;
   const e = -dyr;               // >0 太早；<0 太晚
-  const wasFire = b.fire, wasMagic = b.magic;
+  const wasFire = b.fire, wasMagic = b.magic, wasGhost = !!b.ghost;
   let q = Math.max(0, 1 - Math.abs(e) / 2.8 - (air ? 0 : p.hold * 0.25));
   if (volley) q = Math.max(atNet(who) ? 0.62 : 0.45, 1 - Math.abs(e) / 4.2);   // 截擊：時機寬鬆、不扣等球分
   if (wasFire) q *= 0.7;        // 火球很重，比較難回得好
   if (wasMagic) q *= 0.85;      // 魔球晃來晃去，比較難抓準
+  if (wasGhost) q *= 0.9;       // 隱形球剛現身，比較難抓準
   const fire = p.sType === 'fire' && useFire(who);
   const snake = p.sType === 'snake' && useEnergy(who, SNAKE_COST, '魔球');
+  const ghost = p.sType === 'ghost' && useEnergy(who, GHOST_COST, '隱形球');
   if (fire) q = Math.max(q, 0.6);
-  if (snake) q = Math.max(q, 0.55);
+  if (snake || ghost) q = Math.max(q, 0.55);
   const inp = p.aim || inputOf(who), aim = aimOf(inp);   // 揮拍中按過的方向鍵決定擊球方向
   let ax, depth, spd, minClear, g = G, T = 0, label = '';
   if (air) {                    // 空中扣殺：越高越快
@@ -1119,17 +1147,19 @@ function tryHit(who, force) {
   }
   if (fire) { spd = Math.max(spd, 33) + (air ? 6 : 0); minClear = Math.min(minClear, 0.12); T = 0; label = air ? '🔥 火焰扣殺！' : '🔥 火球！'; }
   if (snake) { if (!air) spd = clamp(spd, 17, 21); minClear = Math.max(minClear, 0.3); T = 0; label = air ? '🐍 魔球扣殺！' : '🐍 魔球！'; }
+  if (ghost) { if (!air) spd = clamp(spd, 17, 22); minClear = Math.max(minClear, 0.3); T = 0; label = air ? '👻 隱形扣殺！' : '👻 隱形球！'; }
   const warp = p.sType === 'warp';
   if (warp && !fire && !snake) { if (!air) spd = Math.max(spd, 22); minClear = Math.max(minClear, 0.25); T = 0; label = air ? '🌀 人球扣殺！' : '🌀 人球合一！'; }
   ax += randn() * (1 - q) * (air ? 0.6 : 1.2); depth += randn() * (1 - q) * (air ? 0.5 : 1.2);
   const lim = HW - 0.15 + Math.max(0, 0.6 - q) * 2.2;   // 時機準的球不會打出邊線；時機很差才可能偏出去
   ax = clamp(ax, -lim, lim);
   const tx = ax * s, ty = -depth * s;
-  const netErr = !air && !volley && !fire && !snake && q < 0.15 && Math.random() < 0.3;
+  const netErr = !air && !volley && !fire && !snake && !ghost && q < 0.15 && Math.random() < 0.3;
   launch(tx, ty, T || Math.hypot(tx - b.x, ty - b.y) / spd, netErr, minClear, g);
   b.lastHitter = who; b.isServe = false; b.fire = fire;
   if (snake) addSnake(b);
-  if (!fire && !snake) p.en = Math.min(FIRE_COST, p.en + 34);
+  if (ghost) { addGhost(b); burst(b.x, b.y, b.z, 'ghost'); }
+  if (!fire && !snake && !ghost) p.en = Math.min(FIRE_COST, p.en + 34);
   A.plan = null; A.react = D.react;
   if (warp) warpOut(who);
   if (fire) { play('fire'); burst(b.x, b.y, b.z, 'fire'); }
@@ -1138,6 +1168,7 @@ function tryHit(who, force) {
   if (label) pop(label, who);
   else if (wasFire && q > 0.45) pop('接住火球！', who);
   else if (wasMagic && q > 0.45) pop('接住魔球！', who);
+  else if (wasGhost && q > 0.45) pop('接住隱形球！', who);
   else if (q > 0.85) pop('完美！', who); else if (q < 0.3) pop(e > 0 ? '太早了' : '太晚了', who);
   return true;
 }
@@ -1158,8 +1189,10 @@ function aiHit(air) {
   if (fire) { A.en -= FIRE_COST; spd = Math.max(spd, 33) + (air ? 6 : 0); minClear = 0.12; label = air ? '🔥 火焰扣殺！' : '🔥 火球！'; }
   const snake = !fire && !lob && A.en >= SNAKE_COST && Math.random() < D.fire * 0.6;
   if (snake) { A.en -= SNAKE_COST; if (!air) spd = clamp(spd, 17, 21); minClear = Math.max(minClear, 0.3); T = 0; label = air ? '🐍 魔球扣殺！' : '🐍 魔球！'; }
-  if (!fire && !snake) A.en = Math.min(FIRE_COST, A.en + 34);
-  const warp = !fire && !snake && !lob && A.sType !== 'flip' && Math.random() < 0.12;
+  const ghost = !fire && !snake && !lob && A.en >= GHOST_COST && Math.random() < D.fire * 0.4;
+  if (ghost) { A.en -= GHOST_COST; if (!air) spd = clamp(spd, 17, 22); minClear = Math.max(minClear, 0.3); T = 0; label = air ? '👻 隱形扣殺！' : '👻 隱形球！'; }
+  if (!fire && !snake && !ghost) A.en = Math.min(FIRE_COST, A.en + 34);
+  const warp = !fire && !snake && !ghost && !lob && A.sType !== 'flip' && Math.random() < 0.12;
   if (warp) { if (!air) spd = Math.max(spd, 22); minClear = Math.max(minClear, 0.25); T = 0; label = air ? '🌀 人球扣殺！' : '🌀 人球合一！'; }
   let netErr = false;
   if (Math.random() < D.err * (air ? 0.5 : 1) + (wasFire ? 0.25 : 0) + (wasMagic ? 0.12 : 0)) {
@@ -1171,6 +1204,7 @@ function aiHit(air) {
   launch(tx, ty, T || Math.hypot(tx - b.x, ty - b.y) / spd, netErr, minClear, g);
   b.lastHitter = 'A'; b.isServe = false; b.fire = fire;
   if (snake) addSnake(b);
+  if (ghost) { addGhost(b); burst(b.x, b.y, b.z, 'ghost'); }
   A.plan = null;
   if (warp) warpOut('A');
   if (fire) { play('fire'); burst(b.x, b.y, b.z, 'fire'); }
@@ -1324,8 +1358,7 @@ function update(dt) {
   // 球
   const sub = 3;
   for (let i = 0; i < sub; i++) stepBall(dt / sub);
-  if (!ball.held) { ball.trail.push([ball.x, ball.y, ball.z]); if (ball.trail.length > 8) ball.trail.shift(); }
-  else ball.trail.length = 0;
+  if (!ball.held && !ball.hidden) { ball.trail.push([ball.x, ball.y, ball.z]); if (ball.trail.length > 8) ball.trail.shift(); } else ball.trail.length = 0;
 
   // 死球計時
   if (phase === 'dead') {
@@ -1691,6 +1724,7 @@ function drawUmpire() {
 }
 function drawBall() {
   const b = ball;
+  if (b.hidden && !b.held && mode === 'play') return;   // 隱形球：看不到球、影子和尾巴
   if (!b.held && b.z > 1.2) { // 球到地面的垂直虛線，看得出高度
     const a = P3(b.x, b.y, 0), c = P3(b.x, b.y, b.z);
     ctx.save(); ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(233,255,79,.35)'; ctx.lineWidth = 1;
@@ -1886,7 +1920,7 @@ function demo() {
 }
 
 let last = performance.now(), sendAcc = 0, lastEn = -1;
-const bFire = document.getElementById('bFire'), bSnake = document.getElementById('bSnake');
+const bFire = document.getElementById('bFire'), bSnake = document.getElementById('bSnake'), bGhost = document.getElementById('bGhost');
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -1912,7 +1946,7 @@ function loop(now) {
   try { render(paused ? 0 : dt); } catch (e) { console.error(e); }
   if (isTouch && sc) {
     const en = Math.round(obj(me()).en / 5) * 5;
-    if (en !== lastEn) { lastEn = en; bFire.style.setProperty('--en', en + '%'); bFire.classList.toggle('ready', en >= FIRE_COST); bSnake.style.setProperty('--en', Math.min(100, en * FIRE_COST / SNAKE_COST) + '%'); bSnake.classList.toggle('ready', en >= SNAKE_COST); }
+    if (en !== lastEn) { lastEn = en; bFire.style.setProperty('--en', en + '%'); bFire.classList.toggle('ready', en >= FIRE_COST); bSnake.style.setProperty('--en', Math.min(100, en * FIRE_COST / SNAKE_COST) + '%'); bSnake.classList.toggle('ready', en >= SNAKE_COST); bGhost.style.setProperty('--en', Math.min(100, en * FIRE_COST / GHOST_COST) + '%'); bGhost.classList.toggle('ready', en >= GHOST_COST); }
   }
 }
 requestAnimationFrame(loop);
