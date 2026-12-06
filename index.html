@@ -314,7 +314,7 @@ function addMark(x, y) {
   if (isHost()) { const r = v => Math.round(v * 1000) / 1000; events.push({ k: 'mk', x: r(x), y: r(y) }); }
 }
 const obj = w => (w === 'P' ? P : A);
-const ball = { x: 0, y: 0, z: 1, vx: 0, vy: 0, vz: 0, held: true, tossed: false, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, ghost: null, hidden: false, g: G, short: null };
+const ball = { x: 0, y: 0, z: 1, vx: 0, vy: 0, vz: 0, held: true, tossed: false, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, ghost: null, hidden: false, g: G, short: null, drop: false };
 
 function newMatch() {
   D = DIFFS[diffKey];
@@ -343,7 +343,7 @@ function setupServe() {
   rcv.x = boxSign * 2.4; rcv.y = r * 12.6;
   P.swing = 0; A.swing = 0; A.plan = null;
   for (const p of [P, A]) { p.z = 0; p.vz = 0; p.sType = 'drive'; p.warp = null; }
-  Object.assign(ball, { held: true, tossed: false, vx: 0, vy: 0, vz: 0, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, ghost: null, hidden: false, g: G, short: null });
+  Object.assign(ball, { held: true, tossed: false, vx: 0, vy: 0, vz: 0, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, ghost: null, hidden: false, g: G, short: null, drop: false });
   holdBall();
   phase = 'serve';
   aiServeTimer = rand(0.8, 1.3);
@@ -369,7 +369,7 @@ function launch(tx, ty, T, netErr, minClear, g = G) {
   }
   if (netErr) { const tn = -b.y / vy; if (tn > 0) vz = (0.45 - b.z + 0.5 * g * tn * tn) / tn; }
   b.vx = vx; b.vy = vy; b.vz = vz; b.g = g;
-  b.held = false; b.tossed = false; b.bounces = 0; b.netHit = false; b.fire = false; b.magic = false; b.snake = null; b.ghost = null; b.hidden = false; b.short = null;
+  b.held = false; b.tossed = false; b.bounces = 0; b.netHit = false; b.fire = false; b.magic = false; b.snake = null; b.ghost = null; b.hidden = false; b.short = null; b.drop = false;
   play('hit');
 }
 // 魔球：在原本的拋物線上疊加左右蛇行擺動。擺動在出手和落地瞬間都歸零，所以落點不變
@@ -1085,8 +1085,9 @@ function stepBall(dt) {
     b.z = 0;
     if (b.vz < -0.8) {
       addMark(b.x, b.y);
-      const kick = b.bounces === 0 && b.g > G ? 0.95 : 0.8;   // 上旋球落地往前竄
-      b.vz = Math.min(-b.vz * 0.72, 11); b.vx *= kick; b.vy *= kick; play('bounce');
+      const dead = b.bounces === 0 && b.drop;   // 網前短球：落地彈不高、也不往前跑
+      const kick = dead ? 0.3 : b.bounces === 0 && b.g > G ? 0.95 : 0.8;   // 上旋球落地往前竄
+      b.vz = dead ? Math.min(-b.vz * 0.45, 4) : Math.min(-b.vz * 0.72, 11); b.vx *= kick; b.vy *= kick; play('bounce');
       warpBackAll();
       if (b.fire) { if (phase === 'rally' && b.bounces === 0) burst(b.x, b.y, 0, 'fire'); else b.fire = false; }
       if (phase === 'rally') onBounce();
@@ -1103,8 +1104,8 @@ function predict() {
   for (let i = 0; i < 600; i++) {
     vz -= (bn === 0 ? ball.g : G) * dt; x += vx * dt; y += vy * dt; z += vz * dt;
     if (z <= 0 && vz < 0) {
-      const kick = bn === 0 && ball.g > G ? 0.95 : 0.8;
-      z = 0; vz = Math.min(-vz * 0.72, 11); vx *= kick; vy *= kick; bn++;
+      const dead = bn === 0 && ball.drop, kick = dead ? 0.3 : bn === 0 && ball.g > G ? 0.95 : 0.8;
+      z = 0; vz = dead ? Math.min(-vz * 0.45, 4) : Math.min(-vz * 0.72, 11); vx *= kick; vy *= kick; bn++;
       if (bn === 1 && y < 0) {
         const ok = ball.isServe ? inBox(x, y) : inCourt(x, y);
         if (!ok) return { out: true };
@@ -1173,10 +1174,10 @@ function tryHit(who, force) {
   } else if (p.sType === 'lob') {
     ax = aimX(aim * 2.6, e, 1.0); depth = 10; spd = 11; minClear = 2.6;
     if (inp.dy > 0.5) { T = 3.5; ax = aim * 2.4; label = '沖天球！'; } // 按住 ↓：飛到十幾公尺高
-  } else if (flip) {            // 後空翻：強烈上旋，球又快又會急墜
-    ax = aimX(aim * 3.0, e, 1.0); depth = 9.8 + randn() * 0.3;
-    spd = 25 * (0.85 + 0.25 * q); minClear = 0.55; g = G + SPIN_G;
-    label = '後空翻擊球！';
+  } else if (flip) {            // 後空翻：打到對方網前的短球（急墜、落地就停住）
+    ax = aimX(aim * 3.0, e, 1.0); depth = 2.4 + randn() * 0.25;
+    spd = 10 * (0.9 + 0.2 * q); minClear = 0.35; g = G + SPIN_G;
+    label = '後空翻網前短球！';
   } else if (volley) {          // 截擊：↑ 推深、↓ 放小球、← → 斜角
     ax = aimX(aim * 3.2, e, 0.6); depth = inp.dy > 0.5 ? 5.2 : inp.dy < -0.5 ? 10.2 : 8.6;
     spd = (inp.dy > 0.5 ? 11 : 20 + (inp.dy < -0.5 ? 3 : 0)) * (0.85 + 0.2 * q); minClear = inp.dy > 0.5 ? 0.3 : 0.2;
@@ -1190,16 +1191,16 @@ function tryHit(who, force) {
   if (ghost) { if (!air) spd = clamp(spd, 17, 22); minClear = Math.max(minClear, 0.3); T = 0; label = air ? '👻 隱形扣殺！' : '👻 隱形球！'; }
   const warp = p.sType === 'warp';
   if (warp && !fire && !snake) { if (!air) spd = Math.max(spd, 22); minClear = Math.max(minClear, 0.25); T = 0; label = air ? '🌀 人球扣殺！' : '🌀 人球合一！'; }
-  // 被人球合一打到只能回短球；被後空翻打到只能回網前短球
-  if (forced) { depth = forced === 'flip' ? rand(1.9, 2.9) : rand(4.3, 5.6); spd = Math.min(spd, forced === 'flip' ? 11 : 16); g = G; T = 0; minClear = Math.max(minClear, 0.25); if (!label) label = forced === 'flip' ? '只能回網前短球…' : '只能回短球…'; }
-  ax += randn() * (1 - q) * (air ? 0.6 : 1.2); depth += randn() * (1 - q) * (forced ? 0.4 : air ? 0.5 : 1.2);
+  // 被人球合一打到只能回短球
+  if (forced && !flip) { depth = rand(4.3, 5.6); spd = Math.min(spd, 16); g = G; T = 0; minClear = Math.max(minClear, 0.25); if (!label) label = '只能回短球…'; }
+  ax += randn() * (1 - q) * (air ? 0.6 : 1.2); depth += randn() * (1 - q) * (flip ? 0.3 : forced ? 0.4 : air ? 0.5 : 1.2);
   const lim = HW - 0.15 + Math.max(0, 0.6 - q) * 2.2;   // 時機準的球不會打出邊線；時機很差才可能偏出去
   ax = clamp(ax, -lim, lim);
   const tx = ax * s, ty = -depth * s;
   const netErr = !air && !volley && !fire && !snake && !ghost && q < 0.15 && Math.random() < 0.3;
   launch(tx, ty, T || Math.hypot(tx - b.x, ty - b.y) / spd, netErr, minClear, g);
   b.lastHitter = who; b.isServe = false; b.fire = fire;
-  if (flip) b.short = 'flip'; else if (warp && !fire && !snake) b.short = 'warp';
+  if (flip) b.drop = true; else if (warp && !fire && !snake) b.short = 'warp';
   if (snake) addSnake(b);
   if (ghost) { addGhost(b); burst(b.x, b.y, b.z, 'ghost'); }
   if (!fire && !snake && !ghost) p.en = Math.min(FIRE_COST, p.en + 34);
@@ -1219,35 +1220,35 @@ function tryHit(who, force) {
 function aiHit(air) {
   const b = ball, wasFire = b.fire, wasMagic = b.magic, forced = b.short;
   A.swing = 0.4; A.hitDone = true; A.sType = 'drive'; A.bh = (b.x - A.x) * racketSide('A') < -0.15;
-  let tx, ty = rand(8.6, 10.6), spd = D.spd * rand(0.9, 1.12), minClear = 0.15, g = G, T = 0, lob = false, label = '';
+  let tx, ty = rand(8.6, 10.6), spd = D.spd * rand(0.9, 1.12), minClear = 0.15, g = G, T = 0, lob = false, flip = false, label = '';
   if (Math.random() < 0.6) tx = (P.x > 0 ? -1 : 1) * rand(1.6, 3.4); else tx = rand(-3.2, 3.2);
   if (air) { ty = rand(7.6, 10); spd = 30 + Math.min(10, A.z * 0.7); minClear = 0.1; label = A.z > 4 ? `高空扣殺！${A.z.toFixed(0)}m` : '扣殺！'; }
   else if (P.y < 7 && Math.random() < 0.6) {                 // 你上網就吊高球
     ty = rand(9.5, 10.8); spd = 11; minClear = 2.6; lob = true;
     if (Math.random() < 0.35) { T = 3.4; label = '沖天球！'; }
   } else if (Math.random() < 0.12) {                         // 偶爾來個後空翻
-    A.sType = 'flip'; A.swing = 0.2; A.bh = false; spd *= 1.2; minClear = 0.55; g = G + SPIN_G; label = '後空翻擊球！'; play('flip');
+    A.sType = 'flip'; A.swing = 0.2; A.bh = false; flip = true; ty = rand(2.1, 2.8); spd = 10; minClear = 0.35; g = G + SPIN_G; label = '後空翻網前短球！'; play('flip');
   }
-  const fire = !lob && A.en >= FIRE_COST && Math.random() < D.fire;
+  const fire = !lob && !flip && A.en >= FIRE_COST && Math.random() < D.fire;
   if (fire) { A.en -= FIRE_COST; spd = Math.max(spd, FIRE_SPD) + (air ? 6 : 0); minClear = 0.12; g = G + FIRE_G; T = 0; label = air ? '🔥 火焰扣殺！' : '🔥 火球！'; }
-  const snake = !fire && !lob && A.en >= SNAKE_COST && Math.random() < D.fire * 0.6;
+  const snake = !fire && !lob && !flip && A.en >= SNAKE_COST && Math.random() < D.fire * 0.6;
   if (snake) { A.en -= SNAKE_COST; if (!air) spd = clamp(spd, 17, 21); minClear = Math.max(minClear, 0.3); T = 0; label = air ? '🐍 魔球扣殺！' : '🐍 魔球！'; }
-  const ghost = !fire && !snake && !lob && A.en >= GHOST_COST && Math.random() < D.fire * 0.4;
+  const ghost = !fire && !snake && !lob && !flip && A.en >= GHOST_COST && Math.random() < D.fire * 0.4;
   if (ghost) { A.en -= GHOST_COST; if (!air) spd = clamp(spd, 17, 22); minClear = Math.max(minClear, 0.3); T = 0; label = air ? '👻 隱形扣殺！' : '👻 隱形球！'; }
   if (!fire && !snake && !ghost) A.en = Math.min(FIRE_COST, A.en + 34);
   const warp = !fire && !snake && !ghost && !lob && A.sType !== 'flip' && Math.random() < 0.12;
   if (warp) { if (!air) spd = Math.max(spd, 22); minClear = Math.max(minClear, 0.25); T = 0; label = air ? '🌀 人球扣殺！' : '🌀 人球合一！'; }
-  if (forced) { ty = forced === 'flip' ? rand(1.9, 2.9) : rand(4.3, 5.6); spd = Math.min(spd, forced === 'flip' ? 11 : 16); g = G; T = 0; minClear = Math.max(minClear, 0.25); if (!label) label = forced === 'flip' ? '只能回網前短球…' : '只能回短球…'; }
+  if (forced) { ty = flip ? rand(2.1, 2.8) : rand(4.3, 5.6); spd = Math.min(spd, flip ? 10 : 16); g = flip ? g : G; T = 0; minClear = Math.max(minClear, 0.25); if (!label) label = '只能回短球…'; }
   let netErr = false;
   if (Math.random() < D.err * (air ? 0.5 : 1) + (wasFire ? 0.25 : 0) + (wasMagic ? 0.12 : 0)) {
     const k = Math.random();
     if (k < 0.4 && !air) netErr = true;
-    else if (k < 0.7) ty = forced ? rand(-0.5, 0.6) : rand(12.5, 14);
+    else if (k < 0.7) ty = forced || flip ? rand(-0.5, 0.6) : rand(12.5, 14);
     else tx = (Math.random() < 0.5 ? -1 : 1) * rand(4.4, 5.4);
   }
   launch(tx, ty, T || Math.hypot(tx - b.x, ty - b.y) / spd, netErr, minClear, g);
   b.lastHitter = 'A'; b.isServe = false; b.fire = fire;
-  if (A.sType === 'flip') b.short = 'flip'; else if (warp) b.short = 'warp';
+  if (flip) b.drop = true; else if (warp) b.short = 'warp';
   if (snake) addSnake(b);
   if (ghost) { addGhost(b); burst(b.x, b.y, b.z, 'ghost'); }
   A.plan = null;
