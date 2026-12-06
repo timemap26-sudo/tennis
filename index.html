@@ -180,6 +180,7 @@ const CAMY = 31, CAMH = 13;
 const PEER_PREFIX = 'tennis-duel-room-';
 const JG = 24, JUMP_H = 9, JV = Math.sqrt(2 * JG * JUMP_H);  // 跳躍：最高 9 公尺（約三層樓）
 const FIRE_COST = 100, SPIN_G = 9;                            // 火球能量、後空翻上旋的額外下墜
+const FIRE_SPD = 46, FIRE_G = 14;                             // 火球：球速特別快，帶強烈下墜才壓得進場內
 const SNAKE_COST = 50;
 const GHOST_COST = 50;                                         // 隱形球用半條能量                                         // 魔球（蛇行球）用半條能量
 const DIFFS = {
@@ -313,7 +314,7 @@ function addMark(x, y) {
   if (isHost()) { const r = v => Math.round(v * 1000) / 1000; events.push({ k: 'mk', x: r(x), y: r(y) }); }
 }
 const obj = w => (w === 'P' ? P : A);
-const ball = { x: 0, y: 0, z: 1, vx: 0, vy: 0, vz: 0, held: true, tossed: false, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, ghost: null, hidden: false, g: G };
+const ball = { x: 0, y: 0, z: 1, vx: 0, vy: 0, vz: 0, held: true, tossed: false, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, ghost: null, hidden: false, g: G, short: null };
 
 function newMatch() {
   D = DIFFS[diffKey];
@@ -342,7 +343,7 @@ function setupServe() {
   rcv.x = boxSign * 2.4; rcv.y = r * 12.6;
   P.swing = 0; A.swing = 0; A.plan = null;
   for (const p of [P, A]) { p.z = 0; p.vz = 0; p.sType = 'drive'; p.warp = null; }
-  Object.assign(ball, { held: true, tossed: false, vx: 0, vy: 0, vz: 0, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, ghost: null, hidden: false, g: G });
+  Object.assign(ball, { held: true, tossed: false, vx: 0, vy: 0, vz: 0, lastHitter: null, bounces: 0, isServe: false, netHit: false, trail: [], fire: false, magic: false, snake: null, ghost: null, hidden: false, g: G, short: null });
   holdBall();
   phase = 'serve';
   aiServeTimer = rand(0.8, 1.3);
@@ -368,7 +369,7 @@ function launch(tx, ty, T, netErr, minClear, g = G) {
   }
   if (netErr) { const tn = -b.y / vy; if (tn > 0) vz = (0.45 - b.z + 0.5 * g * tn * tn) / tn; }
   b.vx = vx; b.vy = vy; b.vz = vz; b.g = g;
-  b.held = false; b.tossed = false; b.bounces = 0; b.netHit = false; b.fire = false; b.magic = false; b.snake = null; b.ghost = null; b.hidden = false;
+  b.held = false; b.tossed = false; b.bounces = 0; b.netHit = false; b.fire = false; b.magic = false; b.snake = null; b.ghost = null; b.hidden = false; b.short = null;
   play('hit');
 }
 // 魔球：在原本的拋物線上疊加左右蛇行擺動。擺動在出手和落地瞬間都歸零，所以落點不變
@@ -414,10 +415,11 @@ function serveShot(who, q, aim, type) {
   let tx = boxSign * 2.0 + aim * 1.45 * s, ty = r * (second ? 4.7 : 5.2);
   const spread = (1 - q) * (second ? 0.9 : 1.9);
   tx += randn() * spread; ty += randn() * spread * 0.8;
-  const spd = fire ? 34 : snake || ghost ? 20 : second ? 16 : 21 + 7 * q;
+  const spd = fire ? FIRE_SPD + 2 : snake || ghost ? 20 : second ? 16 : 21 + 7 * q;
   const netErr = Math.random() < (fire || snake || ghost ? 0.03 : second ? 0.04 : (1 - q) * 0.3);
-  launch(tx, ty, Math.hypot(tx - ball.x, ty - ball.y) / spd, netErr, snake || ghost ? 0.3 : 0.08);
+  launch(tx, ty, Math.hypot(tx - ball.x, ty - ball.y) / spd, netErr, snake || ghost ? 0.3 : 0.08, fire ? G + FIRE_G : G);
   ball.isServe = true; ball.lastHitter = who; phase = 'rally'; ball.fire = fire;
+  if (type === 'warp' && !fire && !snake && !ghost) ball.short = 'warp';
   if (snake) addSnake(ball);
   if (ghost) addGhost(ball);
   p.swing = 0.0001; p.hitDone = true; p.sType = 'serve';
@@ -465,7 +467,7 @@ function pressShot(who, type) {
     if (type === 'flip') play('flip');
   }
 }
-// 跳躍：直直往上跳到 9 公尺（約三層樓），空中會自動對準來球扣殺
+// 跳躍：直直往上跳到 9 公尺（約三層樓）再自然落下；只有在空中真的碰到球才打得到
 function pressJump(who) {
   if (mode !== 'play' || paused) return;
   const p = obj(who);
@@ -1141,13 +1143,17 @@ function tryHit(who, force) {
   if (b.y * s <= 0 || (b.isServe && b.bounces === 0)) return incoming && !force ? 'wait' : false;
   const dx = b.x - p.x, dyr = (b.y - (p.y - 0.4 * s)) * s;
   if (dyr < -0.25 && incoming && !force) return 'wait';
-  const air = p.z > 0.8, flip = p.sType === 'flip' && !air, rz = b.z - p.z;
-  const volley = !air && !flip && b.bounces === 0;   // 球沒落地就打：截擊（範圍大、比較好打）
-  const rx = flip ? 3.0 : volley ? 3.1 : 2.7, ry = flip ? 2.6 : volley ? 2.7 : 2.3, rzMax = flip ? 4.3 : volley ? 4.2 : 3.6;
-  if (Math.abs(dx) > rx || Math.abs(dyr) > ry || rz > rzMax || rz < -1.4) return false;
+  const jump = p.z > 0.05, air = p.z > 0.8, flip = p.sType === 'flip' && !jump, rz = b.z - p.z;
+  const volley = !jump && !flip && b.bounces === 0;   // 球沒落地就打：截擊（範圍大、比較好打）
+  if (jump) {                   // 人在空中：球要真的碰到身體／球拍範圍才打得到（從腳下飛過就打不到）
+    if (Math.abs(dx) > 1.4 || Math.abs(dyr) > 1.0 || rz > 2.9 || rz < -0.2) return false;
+  } else {
+    const rx = flip ? 3.0 : volley ? 3.1 : 2.7, ry = flip ? 2.6 : volley ? 2.7 : 2.3, rzMax = flip ? 4.3 : volley ? 4.2 : 3.6;
+    if (Math.abs(dx) > rx || Math.abs(dyr) > ry || rz > rzMax || rz < -1.4) return false;
+  }
   p.bh = !flip && dx * racketSide(who) < -0.15;
   const e = -dyr;               // >0 太早；<0 太晚
-  const wasFire = b.fire, wasMagic = b.magic, wasGhost = !!b.ghost;
+  const wasFire = b.fire, wasMagic = b.magic, wasGhost = !!b.ghost, forced = b.short;
   let q = Math.max(0, 1 - Math.abs(e) / 2.8 - (air ? 0 : p.hold * 0.25));
   if (volley) q = Math.max(atNet(who) ? 0.62 : 0.45, 1 - Math.abs(e) / 4.2);   // 截擊：時機寬鬆、不扣等球分
   if (wasFire) q *= 0.7;        // 火球很重，比較難回得好
@@ -1179,18 +1185,21 @@ function tryHit(who, force) {
     ax = aimX(aim * 2.9, e, 1.1); depth = (inp.dy > 0.5 ? 6.8 : 9.4) + randn() * 0.4;
     spd = (inp.dy > 0.5 ? 15 : 18 + (inp.dy < -0.5 ? 4 : 0)) * (0.8 + 0.28 * q); minClear = 0.15;
   }
-  if (fire) { spd = Math.max(spd, 33) + (air ? 6 : 0); minClear = Math.min(minClear, 0.12); T = 0; label = air ? '🔥 火焰扣殺！' : '🔥 火球！'; }
+  if (fire) { spd = Math.max(spd, FIRE_SPD) + (air ? 6 : 0); minClear = Math.min(minClear, 0.12); g = G + FIRE_G; T = 0; label = air ? '🔥 火焰扣殺！' : '🔥 火球！'; }
   if (snake) { if (!air) spd = clamp(spd, 17, 21); minClear = Math.max(minClear, 0.3); T = 0; label = air ? '🐍 魔球扣殺！' : '🐍 魔球！'; }
   if (ghost) { if (!air) spd = clamp(spd, 17, 22); minClear = Math.max(minClear, 0.3); T = 0; label = air ? '👻 隱形扣殺！' : '👻 隱形球！'; }
   const warp = p.sType === 'warp';
   if (warp && !fire && !snake) { if (!air) spd = Math.max(spd, 22); minClear = Math.max(minClear, 0.25); T = 0; label = air ? '🌀 人球扣殺！' : '🌀 人球合一！'; }
-  ax += randn() * (1 - q) * (air ? 0.6 : 1.2); depth += randn() * (1 - q) * (air ? 0.5 : 1.2);
+  // 被人球合一打到只能回短球；被後空翻打到只能回網前短球
+  if (forced) { depth = forced === 'flip' ? rand(1.9, 2.9) : rand(4.3, 5.6); spd = Math.min(spd, forced === 'flip' ? 11 : 16); g = G; T = 0; minClear = Math.max(minClear, 0.25); if (!label) label = forced === 'flip' ? '只能回網前短球…' : '只能回短球…'; }
+  ax += randn() * (1 - q) * (air ? 0.6 : 1.2); depth += randn() * (1 - q) * (forced ? 0.4 : air ? 0.5 : 1.2);
   const lim = HW - 0.15 + Math.max(0, 0.6 - q) * 2.2;   // 時機準的球不會打出邊線；時機很差才可能偏出去
   ax = clamp(ax, -lim, lim);
   const tx = ax * s, ty = -depth * s;
   const netErr = !air && !volley && !fire && !snake && !ghost && q < 0.15 && Math.random() < 0.3;
   launch(tx, ty, T || Math.hypot(tx - b.x, ty - b.y) / spd, netErr, minClear, g);
   b.lastHitter = who; b.isServe = false; b.fire = fire;
+  if (flip) b.short = 'flip'; else if (warp && !fire && !snake) b.short = 'warp';
   if (snake) addSnake(b);
   if (ghost) { addGhost(b); burst(b.x, b.y, b.z, 'ghost'); }
   if (!fire && !snake && !ghost) p.en = Math.min(FIRE_COST, p.en + 34);
@@ -1208,7 +1217,7 @@ function tryHit(who, force) {
 }
 
 function aiHit(air) {
-  const b = ball, wasFire = b.fire, wasMagic = b.magic;
+  const b = ball, wasFire = b.fire, wasMagic = b.magic, forced = b.short;
   A.swing = 0.4; A.hitDone = true; A.sType = 'drive'; A.bh = (b.x - A.x) * racketSide('A') < -0.15;
   let tx, ty = rand(8.6, 10.6), spd = D.spd * rand(0.9, 1.12), minClear = 0.15, g = G, T = 0, lob = false, label = '';
   if (Math.random() < 0.6) tx = (P.x > 0 ? -1 : 1) * rand(1.6, 3.4); else tx = rand(-3.2, 3.2);
@@ -1220,7 +1229,7 @@ function aiHit(air) {
     A.sType = 'flip'; A.swing = 0.2; A.bh = false; spd *= 1.2; minClear = 0.55; g = G + SPIN_G; label = '後空翻擊球！'; play('flip');
   }
   const fire = !lob && A.en >= FIRE_COST && Math.random() < D.fire;
-  if (fire) { A.en -= FIRE_COST; spd = Math.max(spd, 33) + (air ? 6 : 0); minClear = 0.12; label = air ? '🔥 火焰扣殺！' : '🔥 火球！'; }
+  if (fire) { A.en -= FIRE_COST; spd = Math.max(spd, FIRE_SPD) + (air ? 6 : 0); minClear = 0.12; g = G + FIRE_G; T = 0; label = air ? '🔥 火焰扣殺！' : '🔥 火球！'; }
   const snake = !fire && !lob && A.en >= SNAKE_COST && Math.random() < D.fire * 0.6;
   if (snake) { A.en -= SNAKE_COST; if (!air) spd = clamp(spd, 17, 21); minClear = Math.max(minClear, 0.3); T = 0; label = air ? '🐍 魔球扣殺！' : '🐍 魔球！'; }
   const ghost = !fire && !snake && !lob && A.en >= GHOST_COST && Math.random() < D.fire * 0.4;
@@ -1228,15 +1237,17 @@ function aiHit(air) {
   if (!fire && !snake && !ghost) A.en = Math.min(FIRE_COST, A.en + 34);
   const warp = !fire && !snake && !ghost && !lob && A.sType !== 'flip' && Math.random() < 0.12;
   if (warp) { if (!air) spd = Math.max(spd, 22); minClear = Math.max(minClear, 0.25); T = 0; label = air ? '🌀 人球扣殺！' : '🌀 人球合一！'; }
+  if (forced) { ty = forced === 'flip' ? rand(1.9, 2.9) : rand(4.3, 5.6); spd = Math.min(spd, forced === 'flip' ? 11 : 16); g = G; T = 0; minClear = Math.max(minClear, 0.25); if (!label) label = forced === 'flip' ? '只能回網前短球…' : '只能回短球…'; }
   let netErr = false;
   if (Math.random() < D.err * (air ? 0.5 : 1) + (wasFire ? 0.25 : 0) + (wasMagic ? 0.12 : 0)) {
     const k = Math.random();
     if (k < 0.4 && !air) netErr = true;
-    else if (k < 0.7) ty = rand(12.5, 14);
+    else if (k < 0.7) ty = forced ? rand(-0.5, 0.6) : rand(12.5, 14);
     else tx = (Math.random() < 0.5 ? -1 : 1) * rand(4.4, 5.4);
   }
   launch(tx, ty, T || Math.hypot(tx - b.x, ty - b.y) / spd, netErr, minClear, g);
   b.lastHitter = 'A'; b.isServe = false; b.fire = fire;
+  if (A.sType === 'flip') b.short = 'flip'; else if (warp) b.short = 'warp';
   if (snake) addSnake(b);
   if (ghost) { addGhost(b); burst(b.x, b.y, b.z, 'ghost'); }
   A.plan = null;
@@ -1275,12 +1286,7 @@ function movePlayer(who, inp, dt) {
     p.x = clamp(p.x + dx * k, -6.6, 6.6);
     p.y = s > 0 ? clamp(p.y + dy * k, 1.4, 14.6) : clamp(p.y + dy * k, -14.6, -1.4);
   }
-  // 輔助補位：球朝你飛來、你沒按左右（或正在揮拍瞄準）時，自動往擊球點靠（讓球落在正拍那側）
-  if (phase === 'rally' && ball.lastHitter && ball.lastHitter !== who && ball.vy * s > 0.5 && (Math.abs(inp.dx) < 0.3 || readying(p))) {
-    const tx = contactX(who) - racketSide(who) * 0.6, d = tx - p.x;
-    const sp = atNet(who) && ball.bounces === 0 ? 5.5 : readying(p) ? 4.6 : 3.4;   // 網前截擊補位比較快
-    if (Math.abs(d) > 0.12 && Math.abs(d) < 5.5) p.x = clamp(p.x + Math.sign(d) * Math.min(Math.abs(d), sp * dt), -6.6, 6.6);
-  }
+  // 不會自動跟著球走：只有玩家按方向鍵／搖桿時球員才會移動
 }
 const SWING_T = 0.36, FLIP_T = 0.62, HOLD_MAX = 1.1;
 const swingDur = p => (p.sType === 'flip' ? FLIP_T : SWING_T);
@@ -1320,26 +1326,14 @@ function updateBody(who, dt) {
     p.y = s > 0 ? clamp(p.y + 1.3 * dt / FLIP_T, 1.4, 15.5) : clamp(p.y - 1.3 * dt / FLIP_T, -15.5, -1.4);
   }
   if (p.z <= 0 && p.vz <= 0) { p.z = 0; p.vz = 0; return; }
-  // 空中輔助：球在自己這邊時往球飛過去、身體對準球的高度，並自動揮拍
-  let mag = false;
-  if (phase === 'rally' && b.lastHitter && b.lastHitter !== who && b.y * s > 0.3 && b.bounces < 2 && !(b.isServe && b.bounces === 0)) {
-    const hx = b.x - racketSide(who) * 0.5, hy = b.y + 0.4 * s;
-    const ddx = hx - p.x, ddy = hy - p.y, d = Math.hypot(ddx, ddy), m = Math.min(d, 9 * dt);
-    if (d > 0.01) {
-      p.x = clamp(p.x + ddx / d * m, -6.6, 6.6);
-      p.y = s > 0 ? clamp(p.y + ddy / d * m, 1.4, 15.5) : clamp(p.y + ddy / d * m, -15.5, -1.4);
-    }
-    const t = b.vy * s > 0.3 ? ((p.y - 0.4 * s) - b.y) / b.vy : 0;
-    if (Math.hypot(b.x - p.x, b.y - (p.y - 0.4 * s)) < 2.8 || (t > -0.05 && t < 0.5 && Math.abs(contactX(who) - p.x) < 3.2)) {
-      const tt = clamp(t, 0, 0.5), gg = b.bounces === 0 ? b.g : G;
-      const tz = clamp(b.z + b.vz * tt - 0.5 * gg * tt * tt - 1.3, 0, JUMP_H);
-      p.z += (tz - p.z) * Math.min(1, dt * 12); p.vz = 0; mag = true;
-      if (p.swing === 0 && p.z > 0.5) { p.swing = 0.0001; p.sType = 'drive'; p.hitDone = false; p.hold = 0; p.aim = null; }
-    }
-  }
-  if (!mag) {
-    p.vz -= JG * dt; p.z += p.vz * dt;
-    if (p.z <= 0) { p.z = 0; p.vz = 0; burst(p.x, p.y, 0, 'dust'); }
+  // 自然落下：不會停在空中等球
+  p.vz -= JG * dt; p.z += p.vz * dt;
+  if (p.z <= 0) { p.z = 0; p.vz = 0; burst(p.x, p.y, 0, 'dust'); return; }
+  // 在空中碰到球就會出拍打（沒碰到就打不到，球會從身邊或腳下飛過）
+  if (phase === 'rally' && (who === 'P' || net) && !(p.swing > 0 && !p.hitDone)) {   // 單機時電腦的擊球在 updateAI
+    const st = p.sType;
+    p.sType = 'drive';
+    if (tryHit(who, true) === true) { p.swing = 0.4; p.hitDone = true; } else p.sType = st;
   }
 }
 
@@ -1371,8 +1365,8 @@ function updateAI(dt) {
       if (A.plan.air && A.z === 0 && A.vz === 0 && gt >= A.plan.jumpAt) pressJump('A');
     }
     const b = ball;
-    if (A.z > 0.5) {
-      if (b.y < 0 && Math.abs(b.x - A.x) < 1.8 && Math.abs(b.y - (A.y + 0.4)) < 1.0 && Math.abs(b.z - (A.z + 1.3)) < 1.8) aiHit(true);
+    if (A.z > 0.05) {   // 在空中：球要真的碰到身邊才打得到，低球會從腳下飛過
+      if (b.y < 0 && Math.abs(b.x - A.x) < 1.4 && Math.abs(b.y - (A.y + 0.4)) < 1.0 && b.z - A.z > -0.2 && b.z - A.z < 2.9) aiHit(A.z > 0.8);
     } else if (b.y < 0 && b.bounces === 1 && b.z < 2.6 && Math.abs(b.x - A.x) < 1.4 && Math.abs(b.y - (A.y + 0.4)) < 0.75 && !(A.plan && A.plan.out)) aiHit(false);
   }
   if (A.warp) return;
